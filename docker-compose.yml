@@ -1,7 +1,8 @@
 services:
   ai-publisher:
     # Build from this checkout. The previously published Docker Hub image
-    # predates the human-approval gate; rebuild before using it.
+    # (mirzaasadijaz/ai-linkedin-publisher) predates the human-approval gate
+    # and publishes automatically; do not use it.
     build: .
     image: ai-content-publisher:local
     container_name: ai-publisher-container
@@ -13,5 +14,8 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - ./publisher.db:/app/publisher.db
+      - publisher-data:/app/data
     restart: unless-stopped
+
+volumes:
+  publisher-data:

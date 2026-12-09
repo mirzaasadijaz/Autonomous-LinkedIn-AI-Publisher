@@ -1,0 +1,79 @@
+$ python cli.py generate --demo
+Running research -> draft -> verify (bounded revisions)...
+  - research done
+  - draft done
+  - verify done
+
+Run ec6274dddb3b: pending_human_approval
+Next: python cli.py show ec6274dddb3b
+
+$ python cli.py show ec6274dddb3b
+== DRY-RUN MODE: nothing will be sent to LinkedIn ==
+
+Run:      ec6274dddb3b
+Status:   pending_human_approval
+Topic:    Slice-based evaluation for ML models
+Revisions by agents: 0 (limit 2)
+Draft sha256: 29d93b6ee20640961867e94519c4e6f9f5426912a52fa7696f7a56347cdb59b2
+  -> to approve this exact text: python cli.py approve ec6274dddb3b --confirm 29d93b6ee206
+
+---- POST PREVIEW (exact text that would be posted) ----
+Slice-based evaluation for ML models
+
+- Track evaluation metrics per data slice to catch regressions earlier.
+- Keep held-out test sets out of tuning.
+
+#MachineLearning #MLOps #DataScience
+---- 188 characters ----
+
+Sources (untrusted web content, recorded at research time):
+  [1] Demo source: evaluating ML models
+      https://example.org/demo/model-evaluation
+
+Fact-check report (automated; LLM checks can be wrong):
+  passed: True   current for this draft: True
+  - [supported] Per-slice metrics catch regressions earlier  <https://example.org/demo/model-evaluation>
+
+$ python cli.py publish ec6274dddb3b
+== DRY-RUN MODE: nothing will be sent to LinkedIn ==
+Refused: run is pending_human_approval; only approved runs can be published
+
+$ python cli.py approve ec6274dddb3b --confirm 000000000000
+Refused: confirmation hash does not match the current draft; run `show` again and confirm the hash of the version you reviewed
+
+$ python cli.py approve ec6274dddb3b --confirm 29d93b6ee206
+Approved by publisher. Valid for 24h, for this exact draft only; any edit invalidates it.
+
+$ python cli.py publish ec6274dddb3b
+== DRY-RUN MODE: nothing will be sent to LinkedIn ==
+DRY RUN: nothing was sent. Payload that would be sent:
+{
+  "author": "urn:li:person:DRY_RUN",
+  "lifecycleState": "PUBLISHED",
+  "specificContent": {
+    "com.linkedin.ugc.ShareContent": {
+      "shareCommentary": {
+        "text": "Slice-based evaluation for ML models\n\n- Track evaluation metrics per data slice to catch regressions earlier.\n- Keep held-out test sets out of tuning.\n\n#MachineLearning #MLOps #DataScience"
+      },
+      "shareMediaCategory": "NONE"
+    }
+  },
+  "visibility": {
+    "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC"
+  }
+}
+
+$ python cli.py publish ec6274dddb3b --live
+== DRY-RUN MODE: nothing will be sent to LinkedIn ==
+Refused: live publishing is not enabled (needs PUBLISH_MODE=live, a token and an author URN; always off under tests)
+
+$ python cli.py audit ec6274dddb3b
+2026-12-09 13:24:25  agent                                   -> researching                run created
+2026-12-09 13:24:25  agent                                   ->                            draft set (sha256 29d93b6ee206)
+2026-12-09 13:24:25  agent        researching                -> draft_generated            
+2026-12-09 13:24:25  agent        draft_generated            -> verification_in_progress   
+2026-12-09 13:24:25  agent        verification_in_progress   -> pending_human_approval     fact-check passed; awaiting human approval
+2026-12-09 13:24:27  publisher                               ->                            publish blocked: run is pending_human_approval; only approved runs can be published
+2026-12-09 13:24:28  publisher    pending_human_approval     -> approved                   approved sha256 29d93b6ee206
+2026-12-09 13:24:29  publisher                               ->                            publish blocked: live publishing is not enabled (needs PUBLISH_MODE=live, a token and an author URN; always off under tests)
+attempt 720b5801 mode=dry_run outcome=dry_run http=None post= by=publisher dry run: no request sent

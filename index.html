@@ -4,34 +4,60 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Content Publisher: Human-in-the-Loop</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Self-contained styles: no third-party scripts on a page that handles an API token. */
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+               padding: 24px; background: #f3f4f6; color: #1f2937;
+               font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+        .card { background: #fff; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,.08);
+                width: 100%; max-width: 768px; padding: 32px; }
+        h1 { margin: 0 0 8px; font-size: 28px; }
+        .muted { color: #6b7280; margin: 0 0 16px; }
+        .banner { font-size: 14px; font-weight: 600; padding: 8px; border-radius: 6px; margin-bottom: 24px;
+                  background: #fefce8; color: #854d0e; }
+        .banner.dry { background: #f0fdf4; color: #166534; }
+        .banner.live { background: #fef2f2; color: #991b1b; }
+        label { display: block; font-size: 14px; color: #4b5563; margin-bottom: 4px; }
+        input { width: 100%; border: 1px solid #d1d5db; border-radius: 6px; padding: 8px; margin-bottom: 16px; }
+        button { width: 100%; background: #2563eb; color: #fff; font-weight: 700; border: 0;
+                 border-radius: 8px; padding: 12px 16px; cursor: pointer; font-size: 16px; }
+        button:hover { background: #1d4ed8; }
+        button:disabled { opacity: .5; cursor: not-allowed; }
+        .hidden { display: none !important; }
+        .loading { margin-top: 32px; text-align: center; color: #4b5563; font-weight: 500; }
+        .error { margin-top: 24px; color: #b91c1c; background: #fef2f2; padding: 8px; border-radius: 6px; }
+        .result { margin-top: 32px; border-top: 1px solid #e5e7eb; padding-top: 24px; }
+        .result > * { margin: 0 0 16px; }
+        pre { background: #f9fafb; padding: 16px; border-radius: 6px; white-space: pre-wrap;
+              font-family: inherit; font-size: 14px; margin: 4px 0 0; }
+        ul { margin: 4px 0 0 24px; padding: 0; font-size: 14px; }
+        .issues { color: #b91c1c; }
+        .next { font-size: 14px; background: #eff6ff; padding: 8px; border-radius: 6px; }
+        a { color: #1d4ed8; }
+    </style>
 </head>
-<body class="bg-gray-100 min-h-screen flex items-center justify-center p-6">
-    <div class="bg-white rounded-xl shadow-lg w-full max-w-3xl p-8">
-        <h1 class="text-3xl font-bold text-gray-800 mb-2">AI Content Publisher</h1>
-        <p class="text-gray-500 mb-4">Agents research, draft and fact-check a post. Nothing is published from this page: a human reviewer approves and publishes with <code>cli.py</code>.</p>
-        <p id="modeBanner" class="mb-6 text-sm font-semibold p-2 rounded bg-yellow-50 text-yellow-800">Checking publishing mode...</p>
+<body>
+    <div class="card">
+        <h1>AI Content Publisher</h1>
+        <p class="muted">Agents research, draft and fact-check a post. Nothing is published from this page: a human reviewer approves and publishes with <code>cli.py</code>.</p>
+        <p id="modeBanner" class="banner">Checking publishing mode...</p>
 
-        <label class="block text-sm text-gray-600 mb-1" for="apiToken">API token (only if the server sets API_TOKEN)</label>
-        <input id="apiToken" type="password" autocomplete="off" class="w-full border rounded p-2 mb-4">
+        <label for="apiToken">API token (only if the server sets API_TOKEN)</label>
+        <input id="apiToken" type="password" autocomplete="off">
 
-        <button id="generateBtn" onclick="generate()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg">
-            Generate draft for review
-        </button>
+        <button id="generateBtn" onclick="generate()">Generate draft for review</button>
 
-        <div id="loadingDiv" class="hidden mt-8 text-center">
-            <p class="text-gray-600 font-medium animate-pulse">Researching, drafting and verifying... this can take a minute.</p>
-        </div>
-        <p id="errorDiv" class="hidden mt-6 text-red-700 bg-red-50 p-2 rounded"></p>
+        <p id="loadingDiv" class="hidden loading">Researching, drafting and verifying... this can take a minute.</p>
+        <p id="errorDiv" class="hidden error"></p>
 
-        <div id="resultDiv" class="hidden mt-8 border-t pt-6 space-y-4">
-            <p><span class="font-bold">Status:</span> <span id="resStatus"></span></p>
-            <p><span class="font-bold">Topic:</span> <span id="resTopic"></span></p>
-            <div><span class="font-bold">Draft preview:</span>
-                <pre id="resDraft" class="bg-gray-50 p-4 rounded mt-1 whitespace-pre-wrap font-sans text-sm"></pre></div>
-            <div><span class="font-bold">Sources:</span><ul id="resSources" class="list-disc ml-6 text-sm"></ul></div>
-            <div><span class="font-bold">Unresolved issues:</span><ul id="resIssues" class="list-disc ml-6 text-sm text-red-700"></ul></div>
-            <p class="text-sm bg-blue-50 p-2 rounded">Next step for the reviewer: <code id="resNext"></code></p>
+        <div id="resultDiv" class="hidden result">
+            <p><strong>Status:</strong> <span id="resStatus"></span></p>
+            <p><strong>Topic:</strong> <span id="resTopic"></span></p>
+            <div><strong>Draft preview (exact text):</strong><pre id="resDraft"></pre></div>
+            <div><strong>Sources:</strong><ul id="resSources"></ul></div>
+            <div><strong>Unresolved issues:</strong><ul id="resIssues" class="issues"></ul></div>
+            <p class="next">Next step for the reviewer: <code id="resNext"></code></p>
         </div>
     </div>
 
@@ -56,8 +82,7 @@
                 if (!r.ok) { b.textContent = 'Publishing mode unknown (enter API token).'; return; }
                 const d = await r.json();
                 b.textContent = d.mode;
-                b.className = 'mb-6 text-sm font-semibold p-2 rounded ' +
-                    (d.live_publishing_enabled ? 'bg-red-50 text-red-800' : 'bg-green-50 text-green-800');
+                b.className = 'banner ' + (d.live_publishing_enabled ? 'live' : 'dry');
             } catch (e) { b.textContent = 'Publishing mode unknown.'; }
         }
         async function generate() {
@@ -78,7 +103,6 @@
                     const a = document.createElement('a');
                     a.href = s.url; a.textContent = s.title || s.url;
                     a.rel = 'noopener noreferrer'; a.target = '_blank';
-                    a.className = 'text-blue-700 underline';
                     li.appendChild(a);
                 });
                 fillList('resIssues', d.unresolved_issues, (li, s) => { li.textContent = s; });

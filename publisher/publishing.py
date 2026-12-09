@@ -76,8 +76,8 @@ def publish_run(run_id: str, *, store: Store, settings: Settings, actor: str,
 
     go_live = bool(live and settings.live_publishing_enabled)
     if live and not go_live:
-        _block(store, run_id, actor, "live publishing requested but not enabled "
-               "(set PUBLISH_MODE=live with token and author URN; never under tests)")
+        _block(store, run_id, actor, "live publishing is not enabled (needs PUBLISH_MODE=live, "
+               "a token and an author URN; always off under tests)")
 
     if not go_live:
         dry = client if isinstance(client, DryRunClient) else DryRunClient(

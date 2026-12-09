@@ -4,6 +4,8 @@ A LangGraph multi-agent workflow that researches a Data Science / AI topic, draf
 
 It runs in **dry-run mode by default**: the full workflow, review and payload preview work without ever contacting LinkedIn.
 
+> **Upgrading from the old version:** the Docker Hub image `mirzaasadijaz/ai-linkedin-publisher` was built before the approval gate existed and **publishes automatically**. Do not run it. Build the image from this repository instead (see [Docker](#docker)).
+
 ---
 
 ## Business problem
@@ -153,6 +155,14 @@ Without `--demo`, `generate` uses Gemini and Tavily for real research and drafti
 
 Web dashboard: `python main.py` then open http://127.0.0.1:8080. Streamlit: `streamlit run app.py`.
 
+### Demo screenshots
+
+The dashboard after generating a draft with the offline demo backend. It shows the mode, the exact draft, its sources and any unresolved issues, and points the reviewer to the CLI. It has no approve or publish button.
+
+![Dashboard in dry-run mode showing a draft pending human approval](docs/dashboard-dry-run.png)
+
+A full terminal capture of the reviewer flow (generate, show, refused publish, refused approval with the wrong hash, approval, dry-run publish, refused `--live`, audit trail) is in [docs/demo-dry-run.txt](docs/demo-dry-run.txt). It was recorded inside the Docker image built from this repository.
+
 ## Going live (deliberately)
 
 1. Set `PUBLISH_MODE=live`, `LINKEDIN_ACCESS_TOKEN` and `LINKEDIN_AUTHOR_URN`.
@@ -163,12 +173,14 @@ Web dashboard: `python main.py` then open http://127.0.0.1:8080. Streamlit: `str
 ## Docker
 
 ```bash
-touch publisher.db
-docker compose up --build -d     # requires API_TOKEN in .env; binds to 127.0.0.1:8080
+# .env must set API_TOKEN (the dashboard is reachable outside the container)
+docker compose up --build -d        # builds from this checkout, binds to 127.0.0.1:8080
 docker compose exec ai-publisher python cli.py list
 ```
 
-The container runs the dashboard (generate and preview only). Approval happens through `cli.py`, run as a user listed in `APPROVER_IDS`. The previously published Docker Hub image predates the approval gate, so build from this checkout.
+* The image runs as an unprivileged `publisher` user, defaults to `PUBLISH_MODE=dry_run`, and keeps the database in the `publisher-data` volume (`/app/data/publisher.db`).
+* The container serves the dashboard only (generate and preview). Reviewing happens through `cli.py`. Inside the container the OS login is `publisher`, so to review there you would add `publisher` to `APPROVER_IDS`. That means anyone who can run `docker compose exec` on the host can approve, so prefer running `cli.py` on the host against the same database, or limit who has Docker access.
+* Do not use the old Docker Hub image `mirzaasadijaz/ai-linkedin-publisher`; it predates the approval gate. If you republish an image, build and push it from this repository.
 
 ## Testing
 
@@ -207,6 +219,7 @@ publisher/
   publishing.py       The publishing gate, reconciliation, retry
   redact.py           Log redaction
 tests/                Pytest suite (no network)
+docs/                 Demo screenshot and terminal capture
 ```
 
 ## Limitations
