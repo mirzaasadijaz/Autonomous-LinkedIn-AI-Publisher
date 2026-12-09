@@ -1,43 +1,44 @@
+"""Streamlit demo: generate a draft and preview it. It cannot publish.
+
+Approval and publishing happen through the reviewer CLI (cli.py).
+"""
+import os
+
 import streamlit as st
-from agent import get_linkedin_agent
+from dotenv import load_dotenv
 
-st.set_page_config(page_title="Autonomous LinkedIn AI", layout="centered")
-st.title("💼 Fully Autonomous LinkedIn Pipeline")
-st.write("This system searches the web for a new Data Science topic (avoiding previously used ones), researches it, writes a post, and fact-checks it automatically.")
+from agent import run_generation
+from nodes import DemoBackend, GeminiTavilyBackend
+from publisher.config import load_settings
+from publisher.store import Store
 
-st.markdown("---")
+load_dotenv()
+settings = load_settings()
+store = Store(settings.db_path)
 
-if st.button("🚀 Start Autonomous Workflow", use_container_width=True):
-    orchestrator = get_linkedin_agent()
-    
-    initial_state = {
-        "topic": "",
-        "current_draft": "",
-        "feedback": "",
-        "is_approved": False,
-        "iteration_count": 0,
-        "final_post_url": ""
-    }
-    
-    with st.status("Agent Workflow Running...", expanded=True) as status:
-        for output in orchestrator.stream(initial_state):
-            for key, value in output.items():
-                if key == "Topic_Agent":
-                    st.write(f"🔍 **Topic Agent** found a unique topic: *{value['topic']}*")
-                elif key == "Creator":
-                    st.write("✍️ **Creator** researched and drafted the post.")
-                elif key == "Checker":
-                    if value["is_approved"]:
-                        st.success("✅ **Checker** fact-checked and approved the post!")
-                    else:
-                        st.warning(f"⚠️ **Checker** rejected the post. Feedback: {value['feedback']}")
-                        st.info("🔄 Sending back to Creator for revision...")
-        
-        status.update(label="Workflow Complete!", state="complete", expanded=False)
-        
-    final_state = output["Publisher"]
-    
-    st.markdown("### 🎉 Final Approved Post")
-    st.info(final_state["current_draft"])
-    st.markdown(f"**Simulated Live Link:** [{final_state['final_post_url']}]({final_state['final_post_url']})")
-    st.write(f"*Total Revisions Needed: {final_state['iteration_count'] - 1}*")
+st.set_page_config(page_title="AI Content Publisher", layout="centered")
+st.title("AI Content Publisher: Human-in-the-Loop")
+st.write("Agents research a topic, draft a post and fact-check it against the recorded "
+         "sources. The workflow stops at human review; nothing is published from this page.")
+(st.error if settings.live_publishing_enabled else st.success)(settings.mode_banner())
+
+demo = st.checkbox("Use offline demo backend (no API keys)", value=os.getenv("DEMO_BACKEND") == "1")
+
+if st.button("Generate draft for review", use_container_width=True):
+    backend = DemoBackend() if demo else GeminiTavilyBackend(model=settings.gemini_model)
+    with st.status("Agent workflow running...", expanded=True) as status:
+        run_id = run_generation(backend, store, settings,
+                                on_step=lambda step: [st.write(f"{k} done") for k in step])
+        status.update(label="Stopped at human review", state="complete", expanded=False)
+
+    run = store.get_run(run_id)
+    st.markdown(f"**Run** `{run.id}`: **{run.status.value}**")
+    st.markdown(f"**Topic:** {run.topic}")
+    st.text_area("Draft preview (exact text)", run.draft, height=260, disabled=True)
+    st.markdown("**Sources**")
+    for s in run.sources:
+        st.markdown(f"- [{s.title or s.url}]({s.url})")
+    issues = run.unresolved_issues()
+    if issues:
+        st.warning("Unresolved issues:\n\n" + "\n".join(f"- {i}" for i in issues))
+    st.info(f"Reviewer next step: `python cli.py show {run.id}`")

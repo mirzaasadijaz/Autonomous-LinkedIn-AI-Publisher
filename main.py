@@ -1,68 +1,109 @@
-from fastapi import FastAPI
+"""FastAPI dashboard: generate drafts and preview them. It cannot publish.
+
+There is deliberately no approve or publish endpoint. Approval and publishing
+happen through the reviewer CLI (``cli.py``), which checks the reviewer's
+identity against ``APPROVER_IDS``.
+
+Access control: if ``API_TOKEN`` is set, every /api request must send it in
+the ``X-API-Token`` header. If it is not set, /api only answers loopback
+clients (127.0.0.1 / ::1).
+"""
+from __future__ import annotations
+
+import hmac
+import os
+import re
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from langgraph.graph import StateGraph, END
-import uvicorn
 
-from state import LinkedInPostState
-from nodes import topic_agent, post_creator, post_checker, linkedin_publisher
+from publisher.config import load_settings
+from publisher.redact import configure_logging
+from publisher.store import RunNotFound, Store
 
-app = FastAPI(title="AI Agent Publisher API")
+load_dotenv()
+settings = load_settings()
+configure_logging(settings.secrets())
+store = Store(settings.db_path)
+app = FastAPI(title="AI Content Publisher (human-in-the-loop)")
+_RUN_ID_RE = re.compile(r"^[a-f0-9]{12}$")
+_INDEX = Path(__file__).with_name("index.html")
 
-# ---------------------------------------------------------
-# SETUP LANGGRAPH PIPELINE
-# ---------------------------------------------------------
-workflow = StateGraph(LinkedInPostState)
 
-workflow.add_node("topic_agent", topic_agent)
-workflow.add_node("post_creator", post_creator)
-workflow.add_node("post_checker", post_checker)
-workflow.add_node("linkedin_publisher", linkedin_publisher)
+def require_access(request: Request) -> None:
+    if settings.api_token:
+        given = request.headers.get("x-api-token", "")
+        if not hmac.compare_digest(given.encode(), settings.api_token.encode()):
+            raise HTTPException(status_code=401, detail="invalid or missing API token")
+        return
+    host = request.client.host if request.client else ""
+    if host not in {"127.0.0.1", "::1", "localhost"}:
+        raise HTTPException(status_code=403, detail="set API_TOKEN to allow non-local access")
 
-workflow.set_entry_point("topic_agent")
-workflow.add_edge("topic_agent", "post_creator")
-workflow.add_edge("post_creator", "post_checker")
 
-# Conditional Edge for Checker
-def check_approval(state):
-    if state.get("is_approved"):
-        return "linkedin_publisher"
-    return "post_creator"
+def _summary(run) -> dict:
+    return {
+        "run_id": run.id,
+        "status": run.status.value,
+        "topic": run.topic,
+        "draft": run.draft,
+        "draft_sha256": run.draft_hash,
+        "sources": [{"url": s.url, "title": s.title} for s in run.sources],
+        "fact_check": run.fact_check.to_dict() if run.fact_check else None,
+        "unresolved_issues": run.unresolved_issues(),
+        "revision_count": run.revision_count,
+        "live_publishing_enabled": settings.live_publishing_enabled,
+        "next_step": f"python cli.py show {run.id}",
+    }
 
-workflow.add_conditional_edges("post_checker", check_approval)
-workflow.add_edge("linkedin_publisher", END)
 
-app_graph = workflow.compile()
-
-# ---------------------------------------------------------
-# FASTAPI ROUTES
-# ---------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 async def serve_ui():
-    """HTML to frontend -> serve"""
-    with open("index.html", "r", encoding="utf-8") as f:
-        return f.read()
+    return _INDEX.read_text(encoding="utf-8")
+
+
+@app.get("/api/status", dependencies=[Depends(require_access)])
+async def status():
+    return {"live_publishing_enabled": settings.live_publishing_enabled,
+            "mode": settings.mode_banner()}
+
+
+@app.post("/api/generate", dependencies=[Depends(require_access)])
+def generate():
+    """Research, draft and verify. Stops at pending human approval."""
+    from agent import run_generation
+    from nodes import DemoBackend, GeminiTavilyBackend
+
+    backend = (DemoBackend() if os.getenv("DEMO_BACKEND") == "1"
+               else GeminiTavilyBackend(model=settings.gemini_model))
+    try:
+        run_id = run_generation(backend, store, settings)
+    except Exception:
+        raise HTTPException(status_code=500, detail="generation failed; see server logs")
+    return _summary(store.get_run(run_id))
+
+
+@app.get("/api/runs/{run_id}", dependencies=[Depends(require_access)])
+def get_run(run_id: str):
+    if not _RUN_ID_RE.match(run_id):
+        raise HTTPException(status_code=400, detail="invalid run id")
+    try:
+        return _summary(store.get_run(run_id))
+    except RunNotFound:
+        raise HTTPException(status_code=404, detail="run not found")
+
 
 @app.post("/api/generate-and-post")
-async def run_pipeline():
-    """Agent pipeline -> trigger"""
-    initial_state = {
-        "topic": "", 
-        "current_draft": "", 
-        "is_approved": False, 
-        "feedback": "", 
-        "iteration_count": 0, 
-        "final_post_url": ""
-    }
-    
-    # Run the AI Graph
-    final_state = app_graph.invoke(initial_state)
-    
-    return {
-        "status": "success",
-        "topic": final_state.get("topic"),
-        "draft": final_state.get("current_draft"),
-        "result_message": final_state.get("final_post_url")
-    }
+def removed_endpoint():
+    raise HTTPException(
+        status_code=410,
+        detail="Removed: publishing now requires human approval via cli.py",
+    )
+
 
 if __name__ == "__main__":
+    import uvicorn
+
     uvicorn.run(app, host="127.0.0.1", port=8080)
