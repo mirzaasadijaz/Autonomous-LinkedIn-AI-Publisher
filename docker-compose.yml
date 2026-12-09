@@ -1,17 +1,21 @@
-version: '3.8'
-
 services:
   ai-publisher:
-    image: mirzaasadijaz/ai-linkedin-publisher:latest
+    # Build from this checkout. The previously published Docker Hub image
+    # (mirzaasadijaz/ai-linkedin-publisher) predates the human-approval gate
+    # and publishes automatically; do not use it.
+    build: .
+    image: ai-content-publisher:local
     container_name: ai-publisher-container
-    
     env_file:
       - .env
-      
+    environment:
+      # The dashboard is reachable from outside the container, so a token is required.
+      - API_TOKEN=${API_TOKEN:?set API_TOKEN in .env}
     ports:
-      - "8080:8080"
-      
+      - "127.0.0.1:8080:8080"
     volumes:
-      - ./used_topics.db:/app/used_topics.db
-      
+      - publisher-data:/app/data
     restart: unless-stopped
+
+volumes:
+  publisher-data:

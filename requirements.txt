@@ -1,10 +1,13 @@
-streamlit
-langchain-groq
+langgraph>=0.2
+langchain-core
 langchain-google-genai
-langchain-community
-langgraph
 tavily-python
 python-dotenv
-fastapi 
-uvicorn
 requests
+fastapi
+uvicorn
+streamlit
+
+# Tests
+pytest
+httpx
